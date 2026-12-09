@@ -88,6 +88,7 @@ video{width:100%;height:100%;background:#000;display:block}
 <div class="pl" id="ovPlay">
 <div class="plh"><button id="pClose" aria-label="close">✕</button><span id="pTitle"></span><button id="pFs" aria-label="fullscreen">⛶</button></div>
 <div class="vw"><video id="vid" autoplay playsinline controls></video><div id="spin"></div><div id="pMsg"></div></div>
+
 <div class="pls">کەناڵەکانی تر</div><div id="pList"></div>
 </div>
 <div class="ov" id="ovMenu"><div class="box drawer">
@@ -111,8 +112,10 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PAGES=[['home','کەناڵەکان','📡'],['movies','فیلمەکان','🎬'],['series','زنجیرە دراما','📺'],['about','دەربارە','ℹ️']];
 const def=()=>({ticker:'بەخێربێیت بۆ هەردی تیڤی - باشترین خزمەتگوزاری بە باشترین کوالێتی',hero:'فیلمەکان',
-pages:{home:[{id:uid(),name:'Kurdish Channels',channels:[]},{id:uid(),name:'Kurdish TV',channels:[]}],movies:[{id:uid(),name:'Movies',channels:[]}],series:[{id:uid(),name:'Series',channels:[]}]}});
+pages:{home:[{id:uid(),name:'Kurdish Channels',channels:[{id:'falcone-1',name:'Falcone 1',url:'http://edge01.cdn.omxx.net/live/ku/ku/unit/falcone_1/index.m3u8',logo:'',fit:'cover'}]},{id:uid(),name:'Kurdish TV',channels:[]}],movies:[{id:uid(),name:'Movies',channels:[]}],series:[{id:uid(),name:'Series',channels:[]}]}});
 let S;try{S=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){S=def()}
+// Add the requested live channel to older saved installs without duplicating it.
+(()=>{try{S.pages=S.pages||{};S.pages.home=S.pages.home||[];if(!S.pages.home.length)S.pages.home.push({id:'home-kurdish',name:'Kurdish Channels',channels:[]});S.pages.home[0].channels=S.pages.home[0].channels||[];const u='http://edge01.cdn.omxx.net/live/ku/ku/unit/falcone_1/index.m3u8';const exists=Object.values(S.pages).some(a=>Array.isArray(a)&&a.some(sec=>Array.isArray(sec.channels)&&sec.channels.some(ch=>ch.url===u)));if(!exists)S.pages.home[0].channels.unshift({id:'falcone-1',name:'Falcone 1',url:u,logo:'',fit:'cover'});}catch(e){}})();
 let C={url:CLOUD_URL,pass:''};
 try{const s=JSON.parse(localStorage.getItem('hardiTV_cloud'))||{};if(s.url)C.url=s.url;if(s.pass)C.pass=s.pass}catch(e){}
 try{const q=new URLSearchParams(location.search).get('cloud');if(q){C.url=q;saveC()}}catch(e){}
@@ -210,9 +213,9 @@ function play(sid,cid){
  $('#pList').innerHTML=sec?sec.channels.map(x=>{const q=chCard(x,sec.id).replace('class="ch"','class="ch'+(x.id==cid?' cur':'')+'"').replace('<span class="ed">✎</span>','');return q}).join(''):'';
  $('#pList').querySelectorAll('.ch[data-c]').forEach(b=>b.onclick=()=>play(null,b.dataset.c));
  stop();
- const u=(c.url||'').trim();
+ let u=(c.url||'').trim();if(c.id==='falcone-1'&&/^https?:$/.test(location.protocol))u=new URL('/hls/index.m3u8',location.href).href;
  if(!u){$('#pMsg').textContent='هێشتا لینکی پەخش دانەنراوە.';return}
- const urls=u.startsWith('http://')?[u.replace('http://','https://'),u]:[u];
+ const urls=[u]; // Preserve HTTP-only stream URLs; probing HTTPS first adds delay and fails for this host.
  const isH=/\.m3u8/i.test(u),nat=v.canPlayType('application/vnd.apple.mpegurl');
  const at=[];
  urls.forEach(x=>{if(!isH)at.push([x,'n']);else{if(nat)at.push([x,'n']);if(window.Hls&&Hls.isSupported())at.push([x,'h'])}});
@@ -220,10 +223,10 @@ function play(sid,cid){
  const sp=$('#spin');sp.style.display='block';
  function next(){
   if(my!=tok)return;
-  if(i>=at.length){sp.style.display='none';$('#pMsg').textContent='ناتوانرێت پەخش بکرێت. لینکەکە یان ئینتەرنێت یان CORS بپشکنە.';return}
+  if(i>=at.length){sp.style.display='none';$('#pMsg').textContent=(location.protocol==='https:'&&u.startsWith('http:'))?'وێبگەڕ ستریمە HTTP ـەکە لە پەڕەی HTTPS بلۆک کردووە؛ لینکی HTTPS یان proxy ـی پارێزراو پێویستە.':'پەخش نەبوو: ئەم ستریمە H.265/HEVC ـە؛ وێبگەڕ/ئامێر پشتگیریی دەکات؟ هەروەها CORS و ئینتەرنێت بپشکنە.';return}
   const [x,m]=at[i++];cleanup();
-  clearTimeout(t0);t0=setTimeout(()=>{if(my==tok&&v.readyState<2)next()},5000);
-  if(m=='h'){hls=new Hls({startLevel:0,maxBufferLength:8,backBufferLength:10,liveSyncDurationCount:2,lowLatencyMode:false,enableWorker:true,startFragPrefetch:true,manifestLoadingTimeOut:6000,manifestLoadingMaxRetry:1,levelLoadingMaxRetry:1,fragLoadingMaxRetry:2});hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)next()});hls.loadSource(x);hls.attachMedia(v)}
+  clearTimeout(t0);t0=setTimeout(()=>{if(my==tok&&v.readyState<2)next()},18000);
+  if(m=='h'){hls=new Hls({startLevel:0,maxBufferLength:8,maxMaxBufferLength:12,backBufferLength:4,liveSyncDurationCount:3,lowLatencyMode:false,enableWorker:true,startFragPrefetch:true,manifestLoadingTimeOut:10000,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)next()});hls.loadSource(x);hls.attachMedia(v)}
   else{v.onerror=()=>next();v.preload='auto';v.src=x}
   go();
  }
@@ -236,7 +239,7 @@ function cleanup(){const v=$('#vid');v.onerror=null;if(hls){hls.destroy();hls=nu
 function stop(){tok++;cleanup()}
 $('#pFs').onclick=()=>{const v=$('#vid');(v.requestFullscreen||v.webkitRequestFullscreen||v.webkitEnterFullscreen||function(){}).call(v)};
 $('#pClose').onclick=()=>{stop();$('#ovPlay').classList.remove('show')};
-$('#menuBtn').onclick=()=>{$('#mEdit').textContent=editMode?'✅ دەرچوون لە دۆخی دەستکاری':'✏️ چالاککردنی دەستکاری (زیادکردن/گۆڕین)';$('#ovMenu').classList.add('show')};
+$('#menuBtn').onclick=()=>{const p=prompt('پاسۆردی ڕێکخستنەکان بنووسە:');if(p===null)return;if(p!=='89'){toast('پاسۆرد هەڵەیە');return}$('#mEdit').textContent=editMode?'✅ دەرچوون لە دۆخی دەستکاری':'✏️ چالاککردنی دەستکاری (زیادکردن/گۆڕین)';$('#ovMenu').classList.add('show')};
 $('#mClose').onclick=()=>$('#ovMenu').classList.remove('show');
 $('#mEdit').onclick=()=>{editMode=!editMode;$('#ovMenu').classList.remove('show');render()};
 $('#mTick').onclick=()=>{const n=prompt('نووسینی بانەر:',S.ticker);if(n!==null){S.ticker=n;save();render()}};
